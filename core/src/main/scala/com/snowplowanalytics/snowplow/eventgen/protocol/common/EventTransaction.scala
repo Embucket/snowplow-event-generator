@@ -37,12 +37,14 @@ object EventTransaction {
 
   lazy val etRng = new Random(10000L)
 
+  private val randomUuid: Gen[UUID] =
+    Gen.uuid.withPerturb(_ => Seed(scala.util.Random.nextLong()))
+
   def genDup(synProb: Float, synTotal: Int): Gen[EventTransaction] =
     (
       genIntOpt,
       Gen.option(
-        Gen
-          .uuid
+        randomUuid
           .withPerturb(in =>
             if (synProb == 0 | synTotal == 0)
               in
@@ -56,7 +58,7 @@ object EventTransaction {
 
   def genDupOpt(synProb: Float, synTotal: Int): Gen[Option[EventTransaction]] = Gen.option(genDup(synProb, synTotal))
 
-  def gen: Gen[EventTransaction] = (genIntOpt, Gen.option(Gen.uuid)).mapN(EventTransaction.apply)
+  def gen: Gen[EventTransaction] = (genIntOpt, Gen.option(randomUuid)).mapN(EventTransaction.apply)
 
   def genOpt: Gen[Option[EventTransaction]] = Gen.option(gen)
 }

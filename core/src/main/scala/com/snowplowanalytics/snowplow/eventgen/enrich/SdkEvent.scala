@@ -250,7 +250,7 @@ object SdkEvent {
     for {
       cp <- CollectorPayload.gen(eventsPerPayload, time, frequencies, contexts, identitySource, duplicates, appIds)
       enrichments <- if (generateEnrichments) Enrichments.gen.map(Some(_)) else Gen.const(None)
-      eid         <- Gen.uuid
+      eid         <- Gen.uuid.withPerturb(_ => org.scalacheck.rng.Seed(scala.util.Random.nextLong()))
     } yield eventsFromColPayload(cp, eid, enrichments)
 
 }

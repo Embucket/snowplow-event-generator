@@ -15,7 +15,7 @@ package com.snowplowanalytics.snowplow.eventgen.protocol
 import com.snowplowanalytics.snowplow.eventgen.protocol.Context.{ContextsWrapper, DerivedContextsWrapper}
 import com.snowplowanalytics.snowplow.eventgen.protocol.event._
 import com.snowplowanalytics.snowplow.eventgen.protocol.common._
-import com.snowplowanalytics.snowplow.eventgen.protocol.contexts.EcommerceUser
+import com.snowplowanalytics.snowplow.eventgen.protocol.contexts.{EcommerceUser, WebPageContext}
 import com.snowplowanalytics.snowplow.eventgen.{CorrelatedUser, GenConfig}
 import io.circe.Json
 import io.circe.syntax._
@@ -136,7 +136,30 @@ object Body {
         case None       => Gen.const(None)
       }
 
-      allContexts = authUserContext.toList ++ regularContexts.value
+      // Derive web_page.id from (domain_sessionid, pageIdx ∈ [0..4]) for page events,
+      // so a session has up to 5 distinct page_view_ids and ~20% of page_pings
+      // share id with a same-(sid, pageIdx) page_view (best-effort approximation of
+      // the real Snowplow JS tracker, which mints one UUID per page load and reuses
+      // it for subsequent pings — perfect parent↔ping correlation we can't reproduce
+      // without shared state across Gen invocations).
+      webPageContext <- e match {
+        case EventType.PageView | EventType.PagePing =>
+          for {
+            pageIdx <- Gen.choose(0, 4)
+            id <- u.flatMap(_.sid) match {
+              case Some(sid) =>
+                val seed = s"${sid}_page_${pageIdx}"
+                Gen.const(java.util.UUID.nameUUIDFromBytes(seed.getBytes).toString)
+              case None =>
+                Gen.uuid.map(_.toString)
+            }
+            sd <- WebPageContext.genWithId(id)
+          } yield Some(sd)
+        case _ =>
+          Gen.const(None)
+      }
+
+      allContexts = webPageContext.toList ++ authUserContext.toList ++ regularContexts.value
       derivedContexts <- Context.DerivedContextsWrapper.gen(time)
     } yield Body(e, app, dt, dev, tv, et, u, event, ContextsWrapper(allContexts), derivedContexts)
 
